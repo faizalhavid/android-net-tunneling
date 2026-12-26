@@ -10,6 +10,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -17,6 +20,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.nettunnel.engine.databinding.ActivityMainBinding
 import com.nettunnel.engine.network.NetworkMode
+import com.nettunnel.engine.network.ShareConfigHelper
 import com.nettunnel.engine.network.WifiDirectController
 import com.nettunnel.engine.proxy.BandwidthPacer
 import com.nettunnel.engine.settings.AppPreferences
@@ -102,6 +106,10 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Start WiFi Direct first", Toast.LENGTH_SHORT).show()
             }
         }
+
+        binding.btnShowWfdQr.setOnClickListener {
+            showWifiDirectQrDialog()
+        }
     }
 
     override fun onResume() {
@@ -166,6 +174,48 @@ class MainActivity : AppCompatActivity() {
             putExtra(TunnelForegroundService.EXTRA_NETWORK_MODE, mode.name)
         }
         ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun showWifiDirectQrDialog() {
+        val wfd = WifiDirectController.state
+        val port = TunnelStats.listenPort
+        val socksUri = ShareConfigHelper.buildSocksUri(wfd.ownerIp, port)
+        val wifiActive = wfd.active && wfd.ssid != "-" && wfd.passphrase != "-"
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 32, 48, 16)
+        }
+
+        if (wifiActive) {
+            val wifiPayload = ShareConfigHelper.buildWifiQrPayload(wfd.ssid, wfd.passphrase)
+            container.addView(TextView(this).apply {
+                text = "1. Scan to join WiFi Direct (${wfd.ssid})"
+            })
+            container.addView(ImageView(this).apply {
+                setImageBitmap(ShareConfigHelper.generateQrBitmap(wifiPayload, 420))
+                setPadding(0, 12, 0, 24)
+            })
+        }
+
+        container.addView(TextView(this).apply {
+            text = "2. Scan/import SOCKS5 URI (iOS/Android: sing-box, V2Box, Shadowrocket, Potatso):\n$socksUri"
+        })
+        container.addView(ImageView(this).apply {
+            setImageBitmap(ShareConfigHelper.generateQrBitmap(socksUri, 420))
+            setPadding(0, 12, 0, 8)
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle("Cross-Platform Client QR")
+            .setView(container)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Copy socks://") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("SOCKS5 URI", socksUri))
+                Toast.makeText(this, "Copied: $socksUri", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun showUsageReportsDialog() {
@@ -279,5 +329,6 @@ class MainActivity : AppCompatActivity() {
         binding.tvWifiDirectCmd.text = "PC: sudo ./client-linux/start-direct.sh ${wfd.ownerIp}"
         binding.btnWifiDirect.text = if (wfd.active) "Stop WiFi Direct" else "Start WiFi Direct"
         binding.btnCopyWfdPass.isEnabled = wfd.active && wfd.passphrase != "-"
+        binding.btnShowWfdQr.isEnabled = snap.running || wfd.active
     }
 }

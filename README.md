@@ -57,11 +57,17 @@ sudo ./client-linux/start-tunnel.sh --share
 ### 3. Mode B — WiFi Direct 5 GHz (No USB, Native UDP)
 1. Di HP: nyalakan **Data Seluler**, **WiFi**, dan **Lokasi/GPS** (Android ≤ 12).
 2. Di aplikasi **NetTunnel**: tekan **Start Server** → **Start WiFi Direct**.
-3. Sambungkan PC Linux ke **SSID** & **Password** yang tampil di layar HP.
-4. Jalankan tunnel direct IP (default `192.168.49.1`):
-   ```bash
-   sudo ./client-linux/start-direct.sh 192.168.49.1
-   ```
+3. Sambungkan client ke **SSID** & **Password** yang tampil di layar HP (atau tekan **`Show QR (WiFi + SOCKS5 URI)`**).
+4. Jalankan tunnel sesuai OS client:
+   - **Linux:**
+     ```bash
+     sudo ./client-linux/start-direct.sh 192.168.49.1 --no-ipv6-leak
+     ```
+   - **Windows (PowerShell as Admin + `wintun.dll`):** lihat [client-windows/README.md](client-windows/README.md)
+     ```powershell
+     .\client-windows\start-direct.ps1 -PhoneIp 192.168.49.1
+     ```
+   - **Android / iOS (tanpa root):** konek WiFi Direct, lalu scan/import URI **`socks://192.168.49.1:1080#NetTunnel`** ke **sing-box**, **V2Box**, **Shadowrocket**, atau **Potatso**.
 
 ### 4. Verifikasi Koneksi
 > **Catatan:** SOCKS5 tidak meneruskan ICMP (`ping`), jadi gunakan `curl` dan `dig` untuk tes koneksi.

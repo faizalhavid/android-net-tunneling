@@ -1,5 +1,6 @@
 package com.nettunnel.engine
 
+import com.nettunnel.engine.network.ShareConfigHelper
 import com.nettunnel.engine.proxy.BandwidthPacer
 import com.nettunnel.engine.proxy.BufferPool
 import com.nettunnel.engine.stats.SessionReport
@@ -100,5 +101,12 @@ class NetTunnelCoreTest {
         assertEquals(1L, report.failedConnects)
         assertEquals(1L, report.networkLostEvents)
         assertFalse(report.throttlingSuspected)
+    }
+
+    @Test
+    fun shareConfigHelperFormatsWifiAndSocksUri() {
+        val wifi = ShareConfigHelper.buildWifiQrPayload("DIRECT-NT-NetTunnel", "Pass:1;2")
+        assertEquals("WIFI:T:WPA;S:DIRECT-NT-NetTunnel;P:Pass\\:1\\;2;;", wifi)
+        assertEquals("socks://192.168.49.1:1080#NetTunnel", ShareConfigHelper.buildSocksUri("192.168.49.1", 1080))
     }
 }
