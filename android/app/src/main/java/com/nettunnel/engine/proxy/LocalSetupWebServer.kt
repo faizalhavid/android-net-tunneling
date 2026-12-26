@@ -7,6 +7,8 @@ import com.nettunnel.engine.stats.ThermalMonitor
 import com.nettunnel.engine.stats.TunnelStats
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.InetSocketAddress
@@ -113,6 +115,32 @@ class LocalSetupWebServer(
                     buildStatusJson(hostHeader, proxyPort)
                 )
 
+                "/app.apk" -> sendFileResponse(
+                    socket,
+                    File(context.applicationInfo.sourceDir),
+                    "application/vnd.android.package-archive",
+                    "nettunnel-server.apk"
+                )
+
+                "/client.apk" -> {
+                    val clientApk = findClientApk()
+                    if (clientApk != null) {
+                        sendFileResponse(
+                            socket,
+                            clientApk,
+                            "application/vnd.android.package-archive",
+                            "nettunnel-client.apk"
+                        )
+                    } else {
+                        sendResponse(
+                            socket,
+                            "404 Not Found",
+                            "text/plain; charset=utf-8",
+                            "client.apk not found. Copy it to ${context.getExternalFilesDir(null)?.absolutePath}/client.apk"
+                        )
+                    }
+                }
+
                 else -> sendResponse(
                     socket,
                     "200 OK",
@@ -150,6 +178,42 @@ class LocalSetupWebServer(
         out.write(headers.toByteArray(StandardCharsets.US_ASCII))
         out.write(bytes)
         out.flush()
+    }
+
+    private fun sendFileResponse(
+        socket: Socket,
+        file: File,
+        contentType: String,
+        attachmentName: String
+    ) {
+        if (!file.exists() || !file.canRead()) {
+            sendResponse(socket, "404 Not Found", "text/plain; charset=utf-8", "File not available")
+            return
+        }
+        val headers = "HTTP/1.1 200 OK\r\n" +
+            "Content-Type: $contentType\r\n" +
+            "Content-Length: ${file.length()}\r\n" +
+            "Content-Disposition: attachment; filename=\"$attachmentName\"\r\n" +
+            "Cache-Control: no-store\r\n" +
+            "Connection: close\r\n\r\n"
+        val out = socket.getOutputStream()
+        out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        val buf = ByteArray(64 * 1024)
+        FileInputStream(file).use { fis ->
+            while (true) {
+                val read = fis.read(buf)
+                if (read <= 0) break
+                out.write(buf, 0, read)
+            }
+        }
+        out.flush()
+    }
+
+    private fun findClientApk(): File? {
+        val ext = context.getExternalFilesDir(null)?.let { File(it, "client.apk") }
+        if (ext != null && ext.exists()) return ext
+        val internal = File(context.filesDir, "client.apk")
+        return if (internal.exists()) internal else null
     }
 
     private fun buildPac(host: String, port: Int): String = """
@@ -241,6 +305,8 @@ class LocalSetupWebServer(
                   <p class="muted">TCP: ${TunnelStats.activeTcp.get()} | UDP: ${TunnelStats.activeUdp.get()} | WiFi Direct: ${if (wfd.active) "Active (${wfd.bandLabel}, ${wfd.clientCount} clients)" else "Off"}</p>
                   <a class="btn" href="/proxy.pac">Download proxy.pac</a>
                   <a class="btn" href="/sing-box.json">Download sing-box.json</a>
+                  <a class="btn" href="/app.apk">Download Server APK</a>
+                  ${if (findClientApk() != null) "<a class=\"btn\" href=\"/client.apk\">Download Client APK</a>" else ""}
                   <a class="btn" href="/status.json">status.json</a>
                 </div>
 
