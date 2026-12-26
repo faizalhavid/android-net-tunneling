@@ -1,0 +1,19 @@
+tunnel:
+  name: tun0
+  mtu: 1400
+  multi-queue: false
+  ipv4: 198.18.0.1
+  ipv6: 'fc00::1'
+
+socks5:
+  port: 1080
+  address: 127.0.0.1
+  # Must be 'tcp' when tunneling over `adb forward` (TCP-only USB bridge).
+  # Set to 'udp' only if using direct IP transport (e.g. WiFi Direct).
+  udp: 'tcp'
+
+misc:
+  task-stack-size: 81920
+  connect-timeout: 5000
+  read-write-timeout: 60000
+  log-level: warn

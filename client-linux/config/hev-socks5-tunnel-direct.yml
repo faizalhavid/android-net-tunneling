@@ -1,0 +1,19 @@
+tunnel:
+  name: tun0
+  mtu: 1400
+  multi-queue: false
+  ipv4: 198.18.0.1
+  ipv6: 'fc00::1'
+
+socks5:
+  port: 1080
+  address: __PHONE_IP__
+  # Direct IP mode (WiFi Direct / LAN / USB RNDIS) uses native UDP ASSOCIATE (CMD 0x03)
+  # to eliminate TCP-over-TCP head-of-line blocking and adb forward overhead.
+  udp: 'udp'
+
+misc:
+  task-stack-size: 81920
+  connect-timeout: 5000
+  read-write-timeout: 60000
+  log-level: warn

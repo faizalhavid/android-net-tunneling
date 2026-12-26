@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NetTunnel</string>
+    <string name="notification_channel_name">NetTunnel Service</string>
+    <string name="notification_channel_desc">Keeps the high-speed SOCKS5 tunneling server running</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_starting">Starting…</string>
+    <string name="status_running">Running</string>
+    <string name="action_start">Start Server</string>
+    <string name="action_stop">Stop Server</string>
+</resources>
