@@ -14,12 +14,14 @@ HEV_PID=""
 TMP_CONFIG=""
 PHONE_IP=""
 SHARE_MODE=0
+NO_IPV6_LEAK=0
 
 for arg in "$@"; do
     case "${arg}" in
         --share) SHARE_MODE=1 ;;
+        --no-ipv6-leak) NO_IPV6_LEAK=1 ;;
         -h|--help)
-            echo "Usage: sudo $0 <PHONE_IP> [--share]"
+            echo "Usage: sudo $0 <PHONE_IP> [--share] [--no-ipv6-leak]"
             echo "  Direct IP / WiFi Direct mode (native UDP ASSOCIATE, no adb forward overhead)."
             exit 0
             ;;
@@ -67,6 +69,10 @@ cleanup() {
         ip rule del to "${net}" lookup main pref "$((RULE_PREF - 10))" 2>/dev/null || true
     done
 
+    if [[ "${NO_IPV6_LEAK}" -eq 1 ]]; then
+        ip -6 rule del unreachable pref "${RULE_PREF}" 2>/dev/null || true
+    fi
+
     if [[ "${SHARE_MODE}" -eq 1 ]]; then
         iptables -t nat -D POSTROUTING -o "${TUN_DEV}" -j MASQUERADE 2>/dev/null || true
         iptables -D FORWARD -i "${TUN_DEV}" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
@@ -108,6 +114,11 @@ done
 
 ip route replace default via "${TUN_GW}" dev "${TUN_DEV}" table "${ROUTE_TABLE}"
 ip rule add pref "${RULE_PREF}" table "${ROUTE_TABLE}"
+
+if [[ "${NO_IPV6_LEAK}" -eq 1 ]]; then
+    echo "[2a/3] Blocking external IPv6 leak while tunnel is active..."
+    ip -6 rule add unreachable pref "${RULE_PREF}" 2>/dev/null || true
+fi
 
 if [[ "${SHARE_MODE}" -eq 1 ]]; then
     echo "[2b/3] Enabling NAT sharing + TCP MSS clamping via ${TUN_DEV}..."

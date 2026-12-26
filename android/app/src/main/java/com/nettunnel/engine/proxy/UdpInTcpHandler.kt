@@ -34,6 +34,10 @@ object UdpInTcpHandler {
     private const val UDP_BUF_SIZE = 512 * 1024
     private const val IDLE_TIMEOUT_MS = 30_000
     private const val HEADER_PREFIX_SIZE = 3 // DATLEN (2) + HDRLEN (1)
+    private const val DNS_CACHE_TTL_MS = 5 * 60_000L
+    private const val DNS_CACHE_MAX_ENTRIES = 256
+
+    private data class CachedDns(val address: InetAddress, val expiresAtMs: Long)
 
     suspend fun handle(
         clientIn: DataInputStream,
@@ -53,8 +57,8 @@ object UdpInTcpHandler {
             return
         }
 
-        // Small cache to avoid blocking DNS lookups on every datagram for domain ATYP.
-        val dnsCache = ConcurrentHashMap<String, InetAddress>()
+        // Bounded TTL DNS cache to avoid blocking lookups without leaking memory.
+        val dnsCache = ConcurrentHashMap<String, CachedDns>()
         val epoch = TunnelStats.incrementUdp()
 
         try {
@@ -69,6 +73,7 @@ object UdpInTcpHandler {
             coroutineScope {
                 val tcpToUdp = async {
                     val payloadBuf = ByteArray(MAX_UDP_PACKET)
+                    val outPacket = DatagramPacket(payloadBuf, 0)
                     try {
                         while (!clientSocket.isClosed && !udpSocket.isClosed) {
                             val datLen = try {
@@ -99,12 +104,23 @@ object UdpInTcpHandler {
 
                             if (datLen > 0) {
                                 clientIn.readFully(payloadBuf, 0, datLen)
-                                val targetAddr = dnsCache[dst.host] ?: networkBinder
-                                    .resolveHost(dst.host)
-                                    .also { dnsCache[dst.host] = it }
+                                val now = System.currentTimeMillis()
+                                val cached = dnsCache[dst.host]
+                                val targetAddr = if (cached != null && cached.expiresAtMs > now) {
+                                    cached.address
+                                } else {
+                                    if (dnsCache.size >= DNS_CACHE_MAX_ENTRIES) {
+                                        dnsCache.clear()
+                                    }
+                                    networkBinder.resolveHost(dst.host).also {
+                                        dnsCache[dst.host] = CachedDns(it, now + DNS_CACHE_TTL_MS)
+                                    }
+                                }
 
-                                val packet = DatagramPacket(payloadBuf, datLen, targetAddr, dst.port)
-                                udpSocket.send(packet)
+                                outPacket.setData(payloadBuf, 0, datLen)
+                                outPacket.address = targetAddr
+                                outPacket.port = dst.port
+                                udpSocket.send(outPacket)
                                 TunnelStats.totalTxBytes.addAndGet(datLen.toLong())
                             }
                         }

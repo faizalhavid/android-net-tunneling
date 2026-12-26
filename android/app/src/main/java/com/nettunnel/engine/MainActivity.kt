@@ -1,19 +1,28 @@
 package com.nettunnel.engine
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.nettunnel.engine.databinding.ActivityMainBinding
 import com.nettunnel.engine.network.NetworkMode
 import com.nettunnel.engine.network.WifiDirectController
+import com.nettunnel.engine.settings.AppPreferences
+import com.nettunnel.engine.stats.ThermalMonitor
 import com.nettunnel.engine.stats.TunnelStats
+import com.nettunnel.engine.stats.UsageReportFormatter
+import com.nettunnel.engine.stats.UsageReportStore
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -52,6 +61,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        restorePreferences()
+
         binding.btnToggle.setOnClickListener {
             if (TunnelStats.isStarting) return@setOnClickListener
             if (TunnelStats.isRunning) {
@@ -61,11 +72,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.btnUsageReport.setOnClickListener {
+            showUsageReportsDialog()
+        }
+
         binding.btnWifiDirect.setOnClickListener {
             if (WifiDirectController.state.active) {
                 WifiDirectController.stopGroup()
             } else {
                 ensureWifiDirectPermissionAndStart()
+            }
+        }
+
+        binding.btnCopyWfdPass.setOnClickListener {
+            val pass = WifiDirectController.state.passphrase
+            if (pass.isNotBlank() && pass != "-") {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("WiFi Direct Password", pass))
+                Toast.makeText(this, "Password copied", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, "Start WiFi Direct first", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -100,17 +126,54 @@ class MainActivity : AppCompatActivity() {
         else -> NetworkMode.AUTO
     }
 
+    private fun restorePreferences() {
+        binding.etPort.setText(AppPreferences.getPort(this).toString())
+        val checkedId = when (AppPreferences.getNetworkMode(this)) {
+            NetworkMode.CELLULAR_ONLY -> R.id.rbCellularOnly
+            NetworkMode.DEFAULT_ACTIVE -> R.id.rbDefaultActive
+            NetworkMode.AUTO -> R.id.rbAuto
+        }
+        binding.rgNetworkMode.check(checkedId)
+    }
+
     private fun startTunnelService() {
         val port = binding.etPort.text?.toString()?.trim()?.toIntOrNull()
             ?.takeIf { it in 1024..65535 }
             ?: TunnelForegroundService.DEFAULT_PORT
+        val mode = selectedNetworkMode()
+
+        AppPreferences.setPort(this, port)
+        AppPreferences.setNetworkMode(this, mode)
 
         val intent = Intent(this, TunnelForegroundService::class.java).apply {
             action = TunnelForegroundService.ACTION_START
             putExtra(TunnelForegroundService.EXTRA_PORT, port)
-            putExtra(TunnelForegroundService.EXTRA_NETWORK_MODE, selectedNetworkMode().name)
+            putExtra(TunnelForegroundService.EXTRA_NETWORK_MODE, mode.name)
         }
         ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun showUsageReportsDialog() {
+        val reports = UsageReportStore.loadAll(this)
+        val text = UsageReportFormatter.formatReportText(reports)
+        AlertDialog.Builder(this)
+            .setTitle("Usage Reports (Non-Realtime)")
+            .setMessage(text)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("Export JSON") { _, _ ->
+                val json = UsageReportStore.exportJsonString(this)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_SUBJECT, "NetTunnel Usage Reports")
+                    putExtra(Intent.EXTRA_TEXT, json)
+                }
+                startActivity(Intent.createChooser(share, "Export Usage Reports"))
+            }
+            .setNegativeButton("Clear") { _, _ ->
+                UsageReportStore.clear(this)
+                Toast.makeText(this, "Usage reports cleared", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun stopTunnelService() {
@@ -153,7 +216,13 @@ class MainActivity : AppCompatActivity() {
             snap.txMbps,
             snap.rxMbps
         )
-        binding.tvTotal.text = "Total TX: ${formatBytes(snap.totalTxBytes)}  |  RX: ${formatBytes(snap.totalRxBytes)}"
+        binding.tvTotal.text = "Total TX: ${UsageReportFormatter.formatBytes(snap.totalTxBytes)}  |  RX: ${UsageReportFormatter.formatBytes(snap.totalRxBytes)}"
+
+        val tempC = ThermalMonitor.readBatteryTempC(this)
+        if (snap.running) TunnelStats.updateBatteryTemp(tempC)
+        val tempWarn = if (ThermalMonitor.isWarm(tempC)) " (Warm — check cooling)" else ""
+        binding.tvThermal.text = String.format(Locale.US, "Battery Temp: %.1f°C%s", tempC, tempWarn)
+
         binding.btnToggle.text = when {
             snap.running -> getString(R.string.action_stop)
             isBusy -> getString(R.string.status_starting)
@@ -172,17 +241,6 @@ class MainActivity : AppCompatActivity() {
         binding.tvWifiDirectIp.text = "IP: ${wfd.ownerIp}:${snap.port}  |  Clients: ${wfd.clientCount}"
         binding.tvWifiDirectCmd.text = "PC: sudo ./client-linux/start-direct.sh ${wfd.ownerIp}"
         binding.btnWifiDirect.text = if (wfd.active) "Stop WiFi Direct" else "Start WiFi Direct"
-    }
-
-    private fun formatBytes(bytes: Long): String {
-        val kb = bytes / 1024.0
-        val mb = kb / 1024.0
-        val gb = mb / 1024.0
-        return when {
-            gb >= 1.0 -> String.format(Locale.US, "%.2f GB", gb)
-            mb >= 1.0 -> String.format(Locale.US, "%.2f MB", mb)
-            kb >= 1.0 -> String.format(Locale.US, "%.1f KB", kb)
-            else -> "$bytes B"
-        }
+        binding.btnCopyWfdPass.isEnabled = wfd.active && wfd.passphrase != "-"
     }
 }

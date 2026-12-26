@@ -12,15 +12,18 @@ RULE_PREF="${RULE_PREF:-10000}"
 
 HEV_BIN="${HEV_BIN:-$(command -v hev-socks5-tunnel || true)}"
 HEV_PID=""
+WATCHDOG_PID=""
 SHARE_MODE=0
+NO_IPV6_LEAK=0
 
 for arg in "$@"; do
     case "${arg}" in
         --share) SHARE_MODE=1 ;;
+        --no-ipv6-leak) NO_IPV6_LEAK=1 ;;
         -h|--help)
-            echo "Usage: sudo $0 [--share]"
-            echo "  --share   Enable IP forwarding and NAT (iptables -I FORWARD 1) so"
-            echo "            devices connected to this PC's WiFi Hotspot get internet via tun0."
+            echo "Usage: sudo $0 [--share] [--no-ipv6-leak]"
+            echo "  --share         Enable IP forwarding, NAT, and TCP MSS clamping for hotspot clients."
+            echo "  --no-ipv6-leak  Block external IPv6 while tun0 is active so traffic stays in tunnel."
             exit 0
             ;;
         *)
@@ -49,9 +52,17 @@ fi
 cleanup() {
     echo ""
     echo "[cleanup] Restoring routing table and stopping tunnel..."
+    if [[ -n "${WATCHDOG_PID}" ]] && kill -0 "${WATCHDOG_PID}" 2>/dev/null; then
+        kill "${WATCHDOG_PID}" 2>/dev/null || true
+        wait "${WATCHDOG_PID}" 2>/dev/null || true
+    fi
     if [[ -n "${HEV_PID}" ]] && kill -0 "${HEV_PID}" 2>/dev/null; then
         kill "${HEV_PID}" 2>/dev/null || true
         wait "${HEV_PID}" 2>/dev/null || true
+    fi
+
+    if [[ "${NO_IPV6_LEAK}" -eq 1 ]]; then
+        ip -6 rule del unreachable pref "${RULE_PREF}" 2>/dev/null || true
     fi
 
     ip rule del pref "${RULE_PREF}" table "${ROUTE_TABLE}" 2>/dev/null || true
@@ -117,6 +128,11 @@ done
 ip route replace default via "${TUN_GW}" dev "${TUN_DEV}" table "${ROUTE_TABLE}"
 ip rule add pref "${RULE_PREF}" table "${ROUTE_TABLE}"
 
+if [[ "${NO_IPV6_LEAK}" -eq 1 ]]; then
+    echo "[3a/4] Blocking external IPv6 leak while tunnel is active..."
+    ip -6 rule add unreachable pref "${RULE_PREF}" 2>/dev/null || true
+fi
+
 if [[ "${SHARE_MODE}" -eq 1 ]]; then
     echo "[3b/4] Enabling NAT sharing + TCP MSS clamping via ${TUN_DEV}..."
     sysctl -w net.ipv4.ip_forward=1 >/dev/null
@@ -126,10 +142,33 @@ if [[ "${SHARE_MODE}" -eq 1 ]]; then
     iptables -t mangle -I FORWARD 1 -o "${TUN_DEV}" -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
 fi
 
+# Auto-reconnect watchdog: restores `adb forward` if USB briefly disconnects.
+(
+    while true; do
+        sleep 3
+        if [[ -n "${SUDO_USER:-}" ]]; then
+            fwd_list="$(su - "${SUDO_USER}" -c "adb forward --list" 2>/dev/null || true)"
+            if [[ "${fwd_list}" != *"tcp:${PROXY_PORT} tcp:${PROXY_PORT}"* ]]; then
+                su - "${SUDO_USER}" -c "adb forward tcp:${PROXY_PORT} tcp:${PROXY_PORT}" >/dev/null 2>&1 || true
+            fi
+        else
+            fwd_list="$(adb forward --list 2>/dev/null || true)"
+            if [[ "${fwd_list}" != *"tcp:${PROXY_PORT} tcp:${PROXY_PORT}"* ]]; then
+                adb forward "tcp:${PROXY_PORT}" "tcp:${PROXY_PORT}" >/dev/null 2>&1 || true
+            fi
+        fi
+    done
+) &
+WATCHDOG_PID=$!
+
 echo "[4/4] Tunnel active! All external TCP + UDP traffic now routes via Android."
+echo "      ADB auto-reconnect watchdog active (every 3s)."
 if [[ "${SHARE_MODE}" -eq 1 ]]; then
     echo "      NAT sharing enabled for hotspot/LAN clients via ${TUN_DEV}."
 fi
-echo "      Test with: curl https://ifconfig.me   (note: ICMP/ping is not supported by SOCKS5)"
+if [[ "${NO_IPV6_LEAK}" -eq 1 ]]; then
+    echo "      IPv6 leak guard enabled."
+fi
+echo "      Test with: curl -4 https://ifconfig.me   (note: ICMP/ping is not supported by SOCKS5)"
 echo "      Press Ctrl+C to stop and cleanly restore routing."
 wait "${HEV_PID}"

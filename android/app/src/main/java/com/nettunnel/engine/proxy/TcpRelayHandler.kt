@@ -12,7 +12,6 @@ import java.net.SocketException
 
 object TcpRelayHandler {
 
-    private const val BUFFER_SIZE = 64 * 1024
     private const val SOCKET_BUF_SIZE = 512 * 1024
     private const val CONNECT_TIMEOUT_MS = 10_000
 
@@ -71,7 +70,7 @@ object TcpRelayHandler {
     }
 
     private fun pump(src: Socket, dst: Socket, isUpload: Boolean) {
-        val buffer = ByteArray(BUFFER_SIZE)
+        val buffer = BufferPool.borrow()
         try {
             val input = src.getInputStream()
             val output = dst.getOutputStream()
@@ -87,6 +86,8 @@ object TcpRelayHandler {
             }
         } catch (_: IOException) {
             // Normal teardown when either peer closes or resets.
+        } finally {
+            BufferPool.release(buffer)
         }
     }
 }

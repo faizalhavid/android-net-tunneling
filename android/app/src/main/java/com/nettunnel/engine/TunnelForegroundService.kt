@@ -18,7 +18,9 @@ import com.nettunnel.engine.network.NetworkBinder
 import com.nettunnel.engine.network.NetworkMode
 import com.nettunnel.engine.network.WifiDirectController
 import com.nettunnel.engine.proxy.Socks5Server
+import com.nettunnel.engine.stats.ThermalMonitor
 import com.nettunnel.engine.stats.TunnelStats
+import com.nettunnel.engine.stats.UsageReportStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +78,8 @@ class TunnelForegroundService : Service() {
         TunnelStats.isStarting = true
         acquireWakeLock()
         TunnelStats.reset()
+        TunnelStats.activeNetworkMode = mode.name
+        TunnelStats.updateBatteryTemp(ThermalMonitor.readBatteryTempC(applicationContext))
         TunnelStats.activeNetworkLabel = "Binding (${mode.name})…"
 
         serviceScope.launch {
@@ -111,6 +115,15 @@ class TunnelForegroundService : Service() {
     }
 
     private fun stopEngine() {
+        val wasRunning = TunnelStats.isRunning
+        if (wasRunning) {
+            TunnelStats.updateBatteryTemp(ThermalMonitor.readBatteryTempC(applicationContext))
+            val wfd = WifiDirectController.state
+            val transportHint = if (wfd.active) "WiFi Direct (${wfd.bandLabel})" else "USB / LAN"
+            val report = TunnelStats.buildSessionReport(transportHint)
+            UsageReportStore.saveSession(applicationContext, report)
+        }
+
         engineStarting.set(false)
         TunnelStats.isStarting = false
         socks5Server?.stop()

@@ -1,0 +1,68 @@
+package com.nettunnel.engine
+
+import com.nettunnel.engine.proxy.BufferPool
+import com.nettunnel.engine.stats.SessionReport
+import com.nettunnel.engine.stats.TunnelStats
+import com.nettunnel.engine.stats.UsageReportFormatter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NetTunnelCoreTest {
+
+    @Test
+    fun bufferPoolReusesExactSizedBuffer() {
+        val buf = BufferPool.borrow()
+        assertEquals(BufferPool.BUFFER_SIZE, buf.size)
+        BufferPool.release(buf)
+        val borrowedAgain = BufferPool.borrow()
+        assertSame(buf, borrowedAgain)
+    }
+
+    @Test
+    fun tunnelStatsPreventsNegativeCountersAcrossEpochs() {
+        TunnelStats.reset()
+        val oldEpoch = TunnelStats.incrementTcp()
+        assertEquals(1, TunnelStats.activeTcp.get())
+
+        TunnelStats.reset()
+        assertEquals(0, TunnelStats.activeTcp.get())
+
+        // Stale decrement from previous session must be ignored.
+        TunnelStats.decrementTcp(oldEpoch)
+        assertEquals(0, TunnelStats.activeTcp.get())
+    }
+
+    @Test
+    fun usageReportFormatterSummarizesSessions() {
+        val r1 = SessionReport(
+            startedAtMs = 1_000L,
+            endedAtMs = 61_000L,
+            durationSec = 60L,
+            networkMode = "AUTO",
+            networkLabel = "Cellular (rmnet)",
+            transportHint = "WiFi Direct (5 GHz)",
+            txBytes = 1_000_000L,
+            rxBytes = 10_000_000L,
+            avgRxMbps = 1.33,
+            peakRxMbps = 18.5,
+            peakTxMbps = 2.1,
+            totalTcpSessions = 40L,
+            totalUdpSessions = 120L,
+            batteryTempStartC = 34.0f,
+            batteryTempMaxC = 39.5f
+        )
+        val r2 = r1.copy(rxBytes = 5_000_000L, peakRxMbps = 26.2, batteryTempMaxC = 41.0f)
+
+        val summary = UsageReportFormatter.summarize(listOf(r1, r2))
+        assertEquals(2, summary.sessionCount)
+        assertEquals(15_000_000L, summary.totalRxBytes)
+        assertEquals(26.2, summary.maxPeakRxMbps, 0.01)
+        assertEquals(41.0f, summary.maxTempC, 0.01f)
+
+        val text = UsageReportFormatter.formatReportText(listOf(r1, r2))
+        assertTrue(text.contains("2 sesi"))
+        assertTrue(text.contains("WiFi Direct (5 GHz)"))
+    }
+}

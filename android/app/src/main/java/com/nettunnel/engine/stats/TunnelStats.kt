@@ -18,6 +18,8 @@ data class StatsSnapshot(
 object TunnelStats {
     val activeTcp = AtomicInteger(0)
     val activeUdp = AtomicInteger(0)
+    val totalTcpSessions = AtomicLong(0L)
+    val totalUdpSessions = AtomicLong(0L)
     val totalTxBytes = AtomicLong(0L)
     val totalRxBytes = AtomicLong(0L)
 
@@ -36,6 +38,24 @@ object TunnelStats {
     @Volatile
     var activeNetworkLabel: String = "None"
 
+    @Volatile
+    var activeNetworkMode: String = "AUTO"
+
+    @Volatile
+    var sessionStartedAtMs: Long = 0L
+
+    @Volatile
+    var peakTxMbps: Double = 0.0
+
+    @Volatile
+    var peakRxMbps: Double = 0.0
+
+    @Volatile
+    var batteryTempStartC: Float = 0f
+
+    @Volatile
+    var batteryTempMaxC: Float = 0f
+
     private var lastSampleTimeMs: Long = System.currentTimeMillis()
     private var lastTxBytes: Long = 0L
     private var lastRxBytes: Long = 0L
@@ -45,6 +65,7 @@ object TunnelStats {
 
     fun incrementTcp(): Long {
         activeTcp.incrementAndGet()
+        totalTcpSessions.incrementAndGet()
         return sessionEpoch
     }
 
@@ -56,6 +77,7 @@ object TunnelStats {
 
     fun incrementUdp(): Long {
         activeUdp.incrementAndGet()
+        totalUdpSessions.incrementAndGet()
         return sessionEpoch
     }
 
@@ -65,14 +87,52 @@ object TunnelStats {
         }
     }
 
+    fun updateBatteryTemp(tempC: Float) {
+        if (tempC <= 0f) return
+        if (batteryTempStartC <= 0f) batteryTempStartC = tempC
+        if (tempC > batteryTempMaxC) batteryTempMaxC = tempC
+    }
+
+    fun buildSessionReport(transportHint: String, endedAtMs: Long = System.currentTimeMillis()): SessionReport {
+        val start = if (sessionStartedAtMs > 0L) sessionStartedAtMs else endedAtMs
+        val durationSec = ((endedAtMs - start) / 1000L).coerceAtLeast(0L)
+        val rx = totalRxBytes.get()
+        val tx = totalTxBytes.get()
+        val avgRxMbps = if (durationSec > 0) (rx * 8.0) / (durationSec * 1_000_000.0) else 0.0
+        return SessionReport(
+            startedAtMs = start,
+            endedAtMs = endedAtMs,
+            durationSec = durationSec,
+            networkMode = activeNetworkMode,
+            networkLabel = activeNetworkLabel,
+            transportHint = transportHint,
+            txBytes = tx,
+            rxBytes = rx,
+            avgRxMbps = avgRxMbps,
+            peakRxMbps = maxOf(peakRxMbps, avgRxMbps),
+            peakTxMbps = peakTxMbps,
+            totalTcpSessions = totalTcpSessions.get(),
+            totalUdpSessions = totalUdpSessions.get(),
+            batteryTempStartC = batteryTempStartC,
+            batteryTempMaxC = batteryTempMaxC
+        )
+    }
+
     fun reset() {
         sessionEpoch++
         activeTcp.set(0)
         activeUdp.set(0)
+        totalTcpSessions.set(0L)
+        totalUdpSessions.set(0L)
         totalTxBytes.set(0L)
         totalRxBytes.set(0L)
         lastError = null
-        lastSampleTimeMs = System.currentTimeMillis()
+        sessionStartedAtMs = System.currentTimeMillis()
+        peakTxMbps = 0.0
+        peakRxMbps = 0.0
+        batteryTempStartC = 0f
+        batteryTempMaxC = 0f
+        lastSampleTimeMs = sessionStartedAtMs
         lastTxBytes = 0L
         lastRxBytes = 0L
     }
@@ -85,6 +145,11 @@ object TunnelStats {
 
         val txMbps = ((currentTx - lastTxBytes).coerceAtLeast(0L) * 8.0) / (elapsedSec * 1_000_000.0)
         val rxMbps = ((currentRx - lastRxBytes).coerceAtLeast(0L) * 8.0) / (elapsedSec * 1_000_000.0)
+
+        if (isRunning) {
+            if (txMbps > peakTxMbps) peakTxMbps = txMbps
+            if (rxMbps > peakRxMbps) peakRxMbps = rxMbps
+        }
 
         lastSampleTimeMs = now
         lastTxBytes = currentTx
