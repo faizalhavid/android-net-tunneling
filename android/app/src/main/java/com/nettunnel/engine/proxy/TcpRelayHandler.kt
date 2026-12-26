@@ -9,19 +9,26 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketException
+import java.nio.channels.SocketChannel
 
 object TcpRelayHandler {
 
     private const val SOCKET_BUF_SIZE = 512 * 1024
     private const val CONNECT_TIMEOUT_MS = 10_000
 
+    /**
+     * Connects to the target via a bound [SocketChannel].
+     * Returns `true` if ownership of `clientSocket` and the new remote channel
+     * was handed off to [NioTcpRelayEngine] (caller must NOT close `clientSocket`).
+     */
     suspend fun handle(
         clientSocket: Socket,
         clientOut: OutputStream,
         target: SocksAddress,
         networkBinder: NetworkBinder
-    ) {
-        val remote = Socket()
+    ): Boolean {
+        val remoteChannel = SocketChannel.open()
+        val remote = remoteChannel.socket()
         try {
             remote.tcpNoDelay = true
             remote.keepAlive = true
@@ -33,17 +40,18 @@ object TcpRelayHandler {
             remote.connect(InetSocketAddress(resolved, target.port), CONNECT_TIMEOUT_MS)
         } catch (e: IOException) {
             TunnelStats.failedConnects.incrementAndGet()
-            runCatching { remote.close() }
+            runCatching { remoteChannel.close() }
             val rep = when (e) {
                 is SocketException -> Socks5Protocol.REP_NETWORK_UNREACHABLE
                 else -> Socks5Protocol.REP_HOST_UNREACHABLE
             }
             runCatching { Socks5Protocol.sendReply(clientOut, rep) }
-            return
+            return false
         }
 
+        val clientChannel = clientSocket.channel
         val epoch = TunnelStats.incrementTcp()
-        try {
+        return try {
             Socks5Protocol.sendReply(
                 clientOut,
                 Socks5Protocol.REP_SUCCESS,
@@ -51,22 +59,31 @@ object TcpRelayHandler {
                 remote.localPort
             )
 
-            // Inherit the parent Socks5Server's high-concurrency pool instead of Dispatchers.IO.
-            coroutineScope {
-                val up = async {
-                    pump(clientSocket, remote, isUpload = true)
-                    runCatching { remote.shutdownOutput() }
+            if (clientChannel != null) {
+                NioTcpRelayEngine.submit(clientChannel, remoteChannel, epoch)
+                true
+            } else {
+                // Fallback blocking relay if client socket has no NIO channel attached.
+                coroutineScope {
+                    val up = async {
+                        pump(clientSocket, remote, isUpload = true)
+                        runCatching { remote.shutdownOutput() }
+                    }
+                    val down = async {
+                        pump(remote, clientSocket, isUpload = false)
+                        runCatching { clientSocket.shutdownOutput() }
+                    }
+                    up.await()
+                    down.await()
                 }
-                val down = async {
-                    pump(remote, clientSocket, isUpload = false)
-                    runCatching { clientSocket.shutdownOutput() }
-                }
-                up.await()
-                down.await()
+                TunnelStats.decrementTcp(epoch)
+                runCatching { remoteChannel.close() }
+                false
             }
-        } finally {
+        } catch (_: IOException) {
             TunnelStats.decrementTcp(epoch)
-            runCatching { remote.close() }
+            runCatching { remoteChannel.close() }
+            false
         }
     }
 

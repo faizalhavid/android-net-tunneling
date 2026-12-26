@@ -18,6 +18,7 @@ import com.nettunnel.engine.network.NetworkBinder
 import com.nettunnel.engine.network.NetworkMode
 import com.nettunnel.engine.network.WifiDirectController
 import com.nettunnel.engine.proxy.BandwidthPacer
+import com.nettunnel.engine.proxy.LocalSetupWebServer
 import com.nettunnel.engine.proxy.Socks5Server
 import com.nettunnel.engine.settings.AppPreferences
 import com.nettunnel.engine.stats.ThermalMonitor
@@ -36,6 +37,7 @@ class TunnelForegroundService : Service() {
     private val engineStarting = AtomicBoolean(false)
     @Volatile private var networkBinder: NetworkBinder? = null
     @Volatile private var socks5Server: Socks5Server? = null
+    @Volatile private var setupWebServer: LocalSetupWebServer? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
@@ -101,6 +103,10 @@ class TunnelForegroundService : Service() {
                 server.start()
                 socks5Server = server
 
+                val web = LocalSetupWebServer(applicationContext)
+                web.start()
+                setupWebServer = web
+
                 engineStarting.set(false)
                 TunnelStats.isStarting = false
                 updateNotification("Listening :$port • $netLabel")
@@ -130,6 +136,8 @@ class TunnelForegroundService : Service() {
 
         engineStarting.set(false)
         TunnelStats.isStarting = false
+        setupWebServer?.stop()
+        setupWebServer = null
         socks5Server?.stop()
         socks5Server = null
 

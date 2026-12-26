@@ -16,6 +16,7 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.channels.ServerSocketChannel
 import java.util.concurrent.Executors
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -26,6 +27,7 @@ class Socks5Server(
     private val port: Int,
     private val networkBinder: NetworkBinder
 ) {
+    private var serverChannel: ServerSocketChannel? = null
     private var serverSocket: ServerSocket? = null
     private var executor: ThreadPoolExecutor? = null
     private var scope: CoroutineScope? = null
@@ -34,18 +36,21 @@ class Socks5Server(
     fun start() {
         if (acceptJob?.isActive == true) return
 
-        val srv = ServerSocket()
+        val ch = ServerSocketChannel.open()
+        val srv = ch.socket()
         try {
             srv.reuseAddress = true
             srv.receiveBufferSize = 512 * 1024
             srv.bind(InetSocketAddress("0.0.0.0", port), 128)
         } catch (e: IOException) {
-            runCatching { srv.close() }
+            runCatching { ch.close() }
             throw e
         }
+        serverChannel = ch
         serverSocket = srv
         TunnelStats.listenPort = port
         TunnelStats.isRunning = true
+        NioTcpRelayEngine.start()
 
         // Dedicated pool avoids starving Dispatchers.IO (capped at 64 threads!)
         // when browser/YouTube/games open dozens of concurrent TCP + UDP-in-TCP streams.
@@ -74,17 +79,17 @@ class Socks5Server(
         val acceptDispatcher = acceptExec.asCoroutineDispatcher()
 
         acceptJob = srvScope.launch(acceptDispatcher) {
-            Log.i(TAG, "SOCKS5 server listening on 0.0.0.0:$port")
+            Log.i(TAG, "SOCKS5 server listening on 0.0.0.0:$port (NIO TCP relay enabled)")
             try {
-                while (isActive && !srv.isClosed) {
-                    val client = try {
-                        srv.accept()
+                while (isActive && ch.isOpen) {
+                    val clientCh = try {
+                        ch.accept()
                     } catch (_: IOException) {
-                        if (srv.isClosed) break
+                        if (!ch.isOpen) break
                         continue
                     }
                     srvScope.launch(dispatcher) {
-                        handleClient(client)
+                        handleClient(clientCh.socket())
                     }
                 }
             } finally {
@@ -95,7 +100,10 @@ class Socks5Server(
 
     fun stop() {
         TunnelStats.isRunning = false
+        NioTcpRelayEngine.stop()
+        runCatching { serverChannel?.close() }
         runCatching { serverSocket?.close() }
+        serverChannel = null
         serverSocket = null
         scope?.cancel()
         scope = null
@@ -105,6 +113,7 @@ class Socks5Server(
     }
 
     private suspend fun handleClient(client: Socket) {
+        var handedOffToNio = false
         try {
             client.tcpNoDelay = true
             client.receiveBufferSize = 512 * 1024
@@ -156,7 +165,7 @@ class Socks5Server(
                         Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
                         return
                     }
-                    TcpRelayHandler.handle(client, output, target, networkBinder)
+                    handedOffToNio = TcpRelayHandler.handle(client, output, target, networkBinder)
                 }
 
                 Socks5Protocol.CMD_FWD_UDP -> {
@@ -185,7 +194,9 @@ class Socks5Server(
         } catch (_: IOException) {
             // Client disconnected abruptly during handshake.
         } finally {
-            runCatching { client.close() }
+            if (!handedOffToNio) {
+                runCatching { client.close() }
+            }
         }
     }
 
