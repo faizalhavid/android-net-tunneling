@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
+import com.nettunnel.engine.stats.TunnelStats
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
@@ -99,6 +100,7 @@ class NetworkBinder(context: Context) {
             }
 
             override fun onLost(network: Network) {
+                TunnelStats.networkLostEvents.incrementAndGet()
                 if (boundNetwork == network) {
                     Log.w(TAG, "Cellular network lost: $network")
                     boundNetwork = if (mode == NetworkMode.AUTO) {

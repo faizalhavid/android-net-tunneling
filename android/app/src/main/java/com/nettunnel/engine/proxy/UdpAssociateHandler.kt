@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference
 object UdpAssociateHandler {
 
     private const val MAX_UDP_PACKET = 65_535
-    private const val IDLE_TIMEOUT_MS = 60_000
+    private const val IDLE_TIMEOUT_MS = 25_000
 
     suspend fun handle(
         clientSocket: Socket,

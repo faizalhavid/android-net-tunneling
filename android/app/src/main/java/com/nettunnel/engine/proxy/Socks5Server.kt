@@ -151,15 +151,30 @@ class Socks5Server(
 
             when (cmd) {
                 Socks5Protocol.CMD_CONNECT -> {
+                    if (TunnelStats.activeTcp.get() >= MAX_TCP_SESSIONS) {
+                        TunnelStats.failedConnects.incrementAndGet()
+                        Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
+                        return
+                    }
                     TcpRelayHandler.handle(client, output, target, networkBinder)
                 }
 
                 Socks5Protocol.CMD_FWD_UDP -> {
+                    if (TunnelStats.activeUdp.get() >= MAX_UDP_SESSIONS) {
+                        TunnelStats.failedConnects.incrementAndGet()
+                        Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
+                        return
+                    }
                     // hev-socks5-tunnel UDP-in-TCP mode (`udp: 'tcp'`) over `adb forward`.
                     UdpInTcpHandler.handle(input, output, client, networkBinder)
                 }
 
                 Socks5Protocol.CMD_UDP_ASSOCIATE -> {
+                    if (TunnelStats.activeUdp.get() >= MAX_UDP_SESSIONS) {
+                        TunnelStats.failedConnects.incrementAndGet()
+                        Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
+                        return
+                    }
                     UdpAssociateHandler.handle(client, output, networkBinder)
                 }
 
@@ -176,5 +191,7 @@ class Socks5Server(
 
     companion object {
         private const val TAG = "Socks5Server"
+        private const val MAX_TCP_SESSIONS = 128
+        private const val MAX_UDP_SESSIONS = 128
     }
 }

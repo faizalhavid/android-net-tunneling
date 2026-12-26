@@ -32,7 +32,7 @@ object UdpInTcpHandler {
 
     private const val MAX_UDP_PACKET = 65_535
     private const val UDP_BUF_SIZE = 512 * 1024
-    private const val IDLE_TIMEOUT_MS = 30_000
+    private const val IDLE_TIMEOUT_MS = 25_000
     private const val HEADER_PREFIX_SIZE = 3 // DATLEN (2) + HDRLEN (1)
     private const val DNS_CACHE_TTL_MS = 5 * 60_000L
     private const val DNS_CACHE_MAX_ENTRIES = 256

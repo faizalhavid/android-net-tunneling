@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.nettunnel.engine.databinding.ActivityMainBinding
 import com.nettunnel.engine.network.NetworkMode
 import com.nettunnel.engine.network.WifiDirectController
+import com.nettunnel.engine.proxy.BandwidthPacer
 import com.nettunnel.engine.settings.AppPreferences
 import com.nettunnel.engine.stats.ThermalMonitor
 import com.nettunnel.engine.stats.TunnelStats
@@ -84,6 +85,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        binding.swThermalGuard.setOnCheckedChangeListener { _, isChecked ->
+            AppPreferences.setThermalGuardEnabled(this, isChecked)
+            if (!isChecked) {
+                BandwidthPacer.thermalLimitMbps = 0.0
+            }
+        }
+
         binding.btnCopyWfdPass.setOnClickListener {
             val pass = WifiDirectController.state.passphrase
             if (pass.isNotBlank() && pass != "-") {
@@ -128,6 +136,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun restorePreferences() {
         binding.etPort.setText(AppPreferences.getPort(this).toString())
+        binding.etSpeedCap.setText(AppPreferences.getSpeedCapMbps(this).toString())
+        binding.swThermalGuard.isChecked = AppPreferences.isThermalGuardEnabled(this)
         val checkedId = when (AppPreferences.getNetworkMode(this)) {
             NetworkMode.CELLULAR_ONLY -> R.id.rbCellularOnly
             NetworkMode.DEFAULT_ACTIVE -> R.id.rbDefaultActive
@@ -140,10 +150,15 @@ class MainActivity : AppCompatActivity() {
         val port = binding.etPort.text?.toString()?.trim()?.toIntOrNull()
             ?.takeIf { it in 1024..65535 }
             ?: TunnelForegroundService.DEFAULT_PORT
+        val speedCap = binding.etSpeedCap.text?.toString()?.trim()?.toIntOrNull()
+            ?.coerceAtLeast(0)
+            ?: 0
         val mode = selectedNetworkMode()
 
         AppPreferences.setPort(this, port)
+        AppPreferences.setSpeedCapMbps(this, speedCap)
         AppPreferences.setNetworkMode(this, mode)
+        BandwidthPacer.manualLimitMbps = speedCap.toDouble()
 
         val intent = Intent(this, TunnelForegroundService::class.java).apply {
             action = TunnelForegroundService.ACTION_START
@@ -219,9 +234,30 @@ class MainActivity : AppCompatActivity() {
         binding.tvTotal.text = "Total TX: ${UsageReportFormatter.formatBytes(snap.totalTxBytes)}  |  RX: ${UsageReportFormatter.formatBytes(snap.totalRxBytes)}"
 
         val tempC = ThermalMonitor.readBatteryTempC(this)
-        if (snap.running) TunnelStats.updateBatteryTemp(tempC)
-        val tempWarn = if (ThermalMonitor.isWarm(tempC)) " (Warm — check cooling)" else ""
-        binding.tvThermal.text = String.format(Locale.US, "Battery Temp: %.1f°C%s", tempC, tempWarn)
+        if (snap.running) {
+            TunnelStats.updateBatteryTemp(tempC)
+            if (AppPreferences.isThermalGuardEnabled(this)) {
+                if (tempC >= ThermalMonitor.HOT_CAP_TRIGGER_C) {
+                    BandwidthPacer.thermalLimitMbps = ThermalMonitor.THERMAL_PACE_MBPS
+                } else if (tempC <= ThermalMonitor.HOT_CAP_RELEASE_C) {
+                    BandwidthPacer.thermalLimitMbps = 0.0
+                }
+            } else {
+                BandwidthPacer.thermalLimitMbps = 0.0
+            }
+        }
+        val activeCap = BandwidthPacer.effectiveLimitMbps()
+        val tempTag = when {
+            BandwidthPacer.thermalLimitMbps > 0.0 -> " [Thermal Pace ${ThermalMonitor.THERMAL_PACE_MBPS.toInt()} Mbps]"
+            ThermalMonitor.isWarm(tempC) -> " (Warm)"
+            else -> ""
+        }
+        val capTag = if (activeCap > 0.0 && BandwidthPacer.thermalLimitMbps <= 0.0) {
+            String.format(Locale.US, " | Cap: %.0f Mbps", activeCap)
+        } else {
+            ""
+        }
+        binding.tvThermal.text = String.format(Locale.US, "Battery Temp: %.1f°C%s%s", tempC, tempTag, capTag)
 
         binding.btnToggle.text = when {
             snap.running -> getString(R.string.action_stop)
@@ -230,6 +266,7 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnToggle.isEnabled = !isBusy
         binding.etPort.isEnabled = !snap.running && !isBusy
+        binding.etSpeedCap.isEnabled = !snap.running && !isBusy
         for (i in 0 until binding.rgNetworkMode.childCount) {
             binding.rgNetworkMode.getChildAt(i).isEnabled = !snap.running && !isBusy
         }

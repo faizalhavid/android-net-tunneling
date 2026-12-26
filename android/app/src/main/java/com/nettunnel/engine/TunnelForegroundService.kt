@@ -17,7 +17,9 @@ import androidx.core.app.ServiceCompat
 import com.nettunnel.engine.network.NetworkBinder
 import com.nettunnel.engine.network.NetworkMode
 import com.nettunnel.engine.network.WifiDirectController
+import com.nettunnel.engine.proxy.BandwidthPacer
 import com.nettunnel.engine.proxy.Socks5Server
+import com.nettunnel.engine.settings.AppPreferences
 import com.nettunnel.engine.stats.ThermalMonitor
 import com.nettunnel.engine.stats.TunnelStats
 import com.nettunnel.engine.stats.UsageReportStore
@@ -79,6 +81,8 @@ class TunnelForegroundService : Service() {
         acquireWakeLock()
         TunnelStats.reset()
         TunnelStats.activeNetworkMode = mode.name
+        BandwidthPacer.manualLimitMbps = AppPreferences.getSpeedCapMbps(applicationContext).toDouble()
+        BandwidthPacer.thermalLimitMbps = 0.0
         TunnelStats.updateBatteryTemp(ThermalMonitor.readBatteryTempC(applicationContext))
         TunnelStats.activeNetworkLabel = "Binding (${mode.name})…"
 
@@ -130,6 +134,8 @@ class TunnelForegroundService : Service() {
         socks5Server = null
 
         WifiDirectController.stopGroup()
+
+        BandwidthPacer.thermalLimitMbps = 0.0
 
         networkBinder?.unbind()
         networkBinder = null

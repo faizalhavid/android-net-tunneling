@@ -1,10 +1,12 @@
 package com.nettunnel.engine
 
+import com.nettunnel.engine.proxy.BandwidthPacer
 import com.nettunnel.engine.proxy.BufferPool
 import com.nettunnel.engine.stats.SessionReport
 import com.nettunnel.engine.stats.TunnelStats
 import com.nettunnel.engine.stats.UsageReportFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -64,5 +66,39 @@ class NetTunnelCoreTest {
         val text = UsageReportFormatter.formatReportText(listOf(r1, r2))
         assertTrue(text.contains("2 sesi"))
         assertTrue(text.contains("WiFi Direct (5 GHz)"))
+    }
+
+    @Test
+    fun bandwidthPacerSelectsTighterEffectiveLimit() {
+        BandwidthPacer.manualLimitMbps = 0.0
+        BandwidthPacer.thermalLimitMbps = 0.0
+        assertEquals(0.0, BandwidthPacer.effectiveLimitMbps(), 0.01)
+
+        BandwidthPacer.manualLimitMbps = 15.0
+        assertEquals(15.0, BandwidthPacer.effectiveLimitMbps(), 0.01)
+
+        BandwidthPacer.thermalLimitMbps = 6.0
+        assertEquals(6.0, BandwidthPacer.effectiveLimitMbps(), 0.01)
+
+        BandwidthPacer.manualLimitMbps = 0.0
+        BandwidthPacer.thermalLimitMbps = 0.0
+    }
+
+    @Test
+    fun tunnelStatsTracksMaxConcurrentAndDropTelemetry() {
+        TunnelStats.reset()
+        val e1 = TunnelStats.incrementTcp()
+        val e2 = TunnelStats.incrementTcp()
+        TunnelStats.decrementTcp(e1)
+        TunnelStats.decrementTcp(e2)
+        TunnelStats.failedConnects.incrementAndGet()
+        TunnelStats.networkLostEvents.incrementAndGet()
+
+        val report = TunnelStats.buildSessionReport("USB")
+        assertEquals(2, report.maxConcurrentTcp)
+        assertEquals(2L, report.totalTcpSessions)
+        assertEquals(1L, report.failedConnects)
+        assertEquals(1L, report.networkLostEvents)
+        assertFalse(report.throttlingSuspected)
     }
 }

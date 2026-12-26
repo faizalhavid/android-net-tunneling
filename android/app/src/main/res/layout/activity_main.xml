@@ -100,6 +100,29 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Soft Speed Cap (Mbps, 0 = Unlimited)"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/etSpeedCap"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="0"
+            android:inputType="number"
+            android:text="0" />
+
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/swThermalGuard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:checked="true"
+            android:text="Thermal Guard (auto pace 6 Mbps at ≥43°C)" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Outgoing Network Mode"
             android:textStyle="bold" />

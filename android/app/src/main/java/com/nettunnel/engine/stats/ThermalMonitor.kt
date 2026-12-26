@@ -11,6 +11,9 @@ import android.os.BatteryManager
  */
 object ThermalMonitor {
     const val WARN_TEMP_C = 42.0f
+    const val HOT_CAP_TRIGGER_C = 43.0f
+    const val HOT_CAP_RELEASE_C = 40.0f
+    const val THERMAL_PACE_MBPS = 6.0
 
     fun readBatteryTempC(context: Context): Float {
         val intent = context.applicationContext.registerReceiver(

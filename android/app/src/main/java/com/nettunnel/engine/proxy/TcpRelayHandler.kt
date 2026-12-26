@@ -32,6 +32,7 @@ object TcpRelayHandler {
             val resolved = networkBinder.resolveHost(target.host)
             remote.connect(InetSocketAddress(resolved, target.port), CONNECT_TIMEOUT_MS)
         } catch (e: IOException) {
+            TunnelStats.failedConnects.incrementAndGet()
             runCatching { remote.close() }
             val rep = when (e) {
                 is SocketException -> Socks5Protocol.REP_NETWORK_UNREACHABLE
@@ -77,6 +78,9 @@ object TcpRelayHandler {
             while (true) {
                 val read = input.read(buffer)
                 if (read <= 0) break
+                if (!isUpload) {
+                    BandwidthPacer.acquire(read)
+                }
                 output.write(buffer, 0, read)
                 if (isUpload) {
                     TunnelStats.totalTxBytes.addAndGet(read.toLong())

@@ -18,8 +18,12 @@ data class StatsSnapshot(
 object TunnelStats {
     val activeTcp = AtomicInteger(0)
     val activeUdp = AtomicInteger(0)
+    val maxConcurrentTcp = AtomicInteger(0)
+    val maxConcurrentUdp = AtomicInteger(0)
     val totalTcpSessions = AtomicLong(0L)
     val totalUdpSessions = AtomicLong(0L)
+    val failedConnects = AtomicLong(0L)
+    val networkLostEvents = AtomicLong(0L)
     val totalTxBytes = AtomicLong(0L)
     val totalRxBytes = AtomicLong(0L)
 
@@ -64,7 +68,8 @@ object TunnelStats {
     var sessionEpoch: Long = 0L
 
     fun incrementTcp(): Long {
-        activeTcp.incrementAndGet()
+        val current = activeTcp.incrementAndGet()
+        maxConcurrentTcp.updateAndGet { maxOf(it, current) }
         totalTcpSessions.incrementAndGet()
         return sessionEpoch
     }
@@ -76,7 +81,8 @@ object TunnelStats {
     }
 
     fun incrementUdp(): Long {
-        activeUdp.incrementAndGet()
+        val current = activeUdp.incrementAndGet()
+        maxConcurrentUdp.updateAndGet { maxOf(it, current) }
         totalUdpSessions.incrementAndGet()
         return sessionEpoch
     }
@@ -99,6 +105,8 @@ object TunnelStats {
         val rx = totalRxBytes.get()
         val tx = totalTxBytes.get()
         val avgRxMbps = if (durationSec > 0) (rx * 8.0) / (durationSec * 1_000_000.0) else 0.0
+        val effectivePeakRx = maxOf(peakRxMbps, avgRxMbps)
+        val throttlingSuspected = durationSec >= 60 && effectivePeakRx >= 5.0 && avgRxMbps < effectivePeakRx * 0.3
         return SessionReport(
             startedAtMs = start,
             endedAtMs = endedAtMs,
@@ -109,10 +117,15 @@ object TunnelStats {
             txBytes = tx,
             rxBytes = rx,
             avgRxMbps = avgRxMbps,
-            peakRxMbps = maxOf(peakRxMbps, avgRxMbps),
+            peakRxMbps = effectivePeakRx,
             peakTxMbps = peakTxMbps,
             totalTcpSessions = totalTcpSessions.get(),
             totalUdpSessions = totalUdpSessions.get(),
+            maxConcurrentTcp = maxConcurrentTcp.get(),
+            maxConcurrentUdp = maxConcurrentUdp.get(),
+            failedConnects = failedConnects.get(),
+            networkLostEvents = networkLostEvents.get(),
+            throttlingSuspected = throttlingSuspected,
             batteryTempStartC = batteryTempStartC,
             batteryTempMaxC = batteryTempMaxC
         )
@@ -122,8 +135,12 @@ object TunnelStats {
         sessionEpoch++
         activeTcp.set(0)
         activeUdp.set(0)
+        maxConcurrentTcp.set(0)
+        maxConcurrentUdp.set(0)
         totalTcpSessions.set(0L)
         totalUdpSessions.set(0L)
+        failedConnects.set(0L)
+        networkLostEvents.set(0L)
         totalTxBytes.set(0L)
         totalRxBytes.set(0L)
         lastError = null

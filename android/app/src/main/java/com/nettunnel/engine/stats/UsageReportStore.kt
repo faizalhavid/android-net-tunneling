@@ -22,6 +22,11 @@ data class SessionReport(
     val peakTxMbps: Double,
     val totalTcpSessions: Long,
     val totalUdpSessions: Long,
+    val maxConcurrentTcp: Int = 0,
+    val maxConcurrentUdp: Int = 0,
+    val failedConnects: Long = 0L,
+    val networkLostEvents: Long = 0L,
+    val throttlingSuspected: Boolean = false,
     val batteryTempStartC: Float,
     val batteryTempMaxC: Float
 ) {
@@ -39,6 +44,11 @@ data class SessionReport(
         put("peakTxMbps", peakTxMbps)
         put("totalTcpSessions", totalTcpSessions)
         put("totalUdpSessions", totalUdpSessions)
+        put("maxConcurrentTcp", maxConcurrentTcp)
+        put("maxConcurrentUdp", maxConcurrentUdp)
+        put("failedConnects", failedConnects)
+        put("networkLostEvents", networkLostEvents)
+        put("throttlingSuspected", throttlingSuspected)
         put("batteryTempStartC", batteryTempStartC.toDouble())
         put("batteryTempMaxC", batteryTempMaxC.toDouble())
     }
@@ -58,6 +68,11 @@ data class SessionReport(
             peakTxMbps = obj.optDouble("peakTxMbps", 0.0),
             totalTcpSessions = obj.optLong("totalTcpSessions"),
             totalUdpSessions = obj.optLong("totalUdpSessions"),
+            maxConcurrentTcp = obj.optInt("maxConcurrentTcp", 0),
+            maxConcurrentUdp = obj.optInt("maxConcurrentUdp", 0),
+            failedConnects = obj.optLong("failedConnects", 0L),
+            networkLostEvents = obj.optLong("networkLostEvents", 0L),
+            throttlingSuspected = obj.optBoolean("throttlingSuspected", false),
             batteryTempStartC = obj.optDouble("batteryTempStartC", 0.0).toFloat(),
             batteryTempMaxC = obj.optDouble("batteryTempMaxC", 0.0).toFloat()
         )
@@ -148,11 +163,22 @@ object UsageReportFormatter {
             sb.appendLine(
                 String.format(
                     Locale.US,
-                    "  TCP: %d | UDP: %d | Temp: %.1f→%.1f°C",
+                    "  TCP: %d (max %d) | UDP: %d (max %d)",
                     r.totalTcpSessions,
+                    r.maxConcurrentTcp,
                     r.totalUdpSessions,
+                    r.maxConcurrentUdp
+                )
+            )
+            sb.appendLine(
+                String.format(
+                    Locale.US,
+                    "  Fail: %d | NetLost: %d | Temp: %.1f→%.1f°C%s",
+                    r.failedConnects,
+                    r.networkLostEvents,
                     r.batteryTempStartC,
-                    r.batteryTempMaxC
+                    r.batteryTempMaxC,
+                    if (r.throttlingSuspected) " | [Drop Suspected]" else ""
                 )
             )
         }
