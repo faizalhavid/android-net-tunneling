@@ -106,6 +106,21 @@ class NetTunnelCoreTest {
     }
 
     @Test
+    fun tunnelStatsFlagsAlreadyThrottledSession() {
+        TunnelStats.reset()
+        TunnelStats.sessionStartedAtMs = System.currentTimeMillis() - 600_000L // 10 min
+        repeat(100) {
+            val e = TunnelStats.incrementTcp()
+            TunnelStats.decrementTcp(e)
+        }
+        repeat(90) { TunnelStats.failedConnects.incrementAndGet() }
+        TunnelStats.peakRxMbps = 0.45
+
+        val report = TunnelStats.buildSessionReport("WiFi Direct (5 GHz)")
+        assertTrue(report.throttlingSuspected)
+    }
+
+    @Test
     fun shareConfigHelperFormatsWifiAndSocksUri() {
         val wifi = ShareConfigHelper.buildWifiQrPayload("DIRECT-NT-NetTunnel", "Pass:1;2")
         assertEquals("WIFI:T:WPA;S:DIRECT-NT-NetTunnel;P:Pass\\:1\\;2;;", wifi)

@@ -74,7 +74,30 @@ SAMPLE_DATA = [
 ]
 
 
-def analyze(reports: list[dict]) -> None:
+def is_throttling_suspected(
+    r: dict,
+    low_peak_mbps: float = 1.0,
+    min_dur_sec: int = 300,
+    fail_ratio: float = 0.3,
+) -> bool:
+    if r.get("throttlingSuspected"):
+        return True
+    dur = int(r.get("durationSec", 0))
+    peak = float(r.get("peakRxMbps", 0.0))
+    avg = float(r.get("avgRxMbps", 0.0))
+    total_tcp = int(r.get("totalTcpSessions", 0))
+    fails = int(r.get("failedConnects", 0))
+    mid_drop = dur >= 60 and peak >= 5.0 and avg < peak * 0.3
+    already_low = dur >= min_dur_sec and peak < low_peak_mbps and total_tcp > 0 and fails > total_tcp * fail_ratio
+    return mid_drop or already_low
+
+
+def analyze(
+    reports: list[dict],
+    low_peak_mbps: float = 1.0,
+    min_dur_sec: int = 300,
+    fail_ratio: float = 0.3,
+) -> None:
     if not reports:
         print("No session reports found.")
         return
@@ -88,7 +111,10 @@ def analyze(reports: list[dict]) -> None:
     total_fail = sum(r.get("failedConnects", 0) for r in reports)
     total_cap_rej = sum(r.get("capRejects", 0) for r in reports)
     total_lost = sum(r.get("networkLostEvents", 0) for r in reports)
-    suspects = [r for r in reports if r.get("throttlingSuspected")]
+    suspects = [
+        r for r in reports
+        if is_throttling_suspected(r, low_peak_mbps, min_dur_sec, fail_ratio)
+    ]
 
     print("=== NetTunnel Offline Usage Report ===")
     print(f"Sessions          : {len(reports)}")
@@ -153,10 +179,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Analyze NetTunnel usage_reports.json")
     parser.add_argument("file", nargs="?", help="Path to exported usage_reports.json")
     parser.add_argument("--sample", action="store_true", help="Run with built-in sample data")
+    parser.add_argument("--low-peak-mbps", type=float, default=1.0, help="Custom threshold for pre-throttled peak RX Mbps (default: 1.0)")
+    parser.add_argument("--min-duration-sec", type=int, default=300, help="Custom minimum session duration in seconds (default: 300)")
+    parser.add_argument("--fail-ratio", type=float, default=0.3, help="Custom failedConnects/totalTcpSessions ratio (default: 0.3)")
     args = parser.parse_args()
 
     if args.sample:
-        analyze(SAMPLE_DATA)
+        analyze(SAMPLE_DATA, args.low_peak_mbps, args.min_duration_sec, args.fail_ratio)
         return 0
     if not args.file:
         parser.print_help()
@@ -167,7 +196,7 @@ def main() -> int:
     if not isinstance(data, list):
         print("Error: expected JSON array of session reports.", file=sys.stderr)
         return 1
-    analyze(data)
+    analyze(data, args.low_peak_mbps, args.min_duration_sec, args.fail_ratio)
     return 0
 
 

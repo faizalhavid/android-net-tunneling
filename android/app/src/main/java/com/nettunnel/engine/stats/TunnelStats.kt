@@ -107,7 +107,11 @@ object TunnelStats {
         val tx = totalTxBytes.get()
         val avgRxMbps = if (durationSec > 0) (rx * 8.0) / (durationSec * 1_000_000.0) else 0.0
         val effectivePeakRx = maxOf(peakRxMbps, avgRxMbps)
-        val throttlingSuspected = durationSec >= 60 && effectivePeakRx >= 5.0 && avgRxMbps < effectivePeakRx * 0.3
+        val totalTcp = totalTcpSessions.get()
+        val fails = failedConnects.get()
+        val midSessionDrop = durationSec >= 60 && effectivePeakRx >= 5.0 && avgRxMbps < effectivePeakRx * 0.3
+        val alreadyThrottled = durationSec >= 300 && effectivePeakRx < 1.0 && totalTcp > 0 && fails > (totalTcp * 0.3)
+        val throttlingSuspected = midSessionDrop || alreadyThrottled
         return SessionReport(
             startedAtMs = start,
             endedAtMs = endedAtMs,
@@ -120,11 +124,11 @@ object TunnelStats {
             avgRxMbps = avgRxMbps,
             peakRxMbps = effectivePeakRx,
             peakTxMbps = peakTxMbps,
-            totalTcpSessions = totalTcpSessions.get(),
+            totalTcpSessions = totalTcp,
             totalUdpSessions = totalUdpSessions.get(),
             maxConcurrentTcp = maxConcurrentTcp.get(),
             maxConcurrentUdp = maxConcurrentUdp.get(),
-            failedConnects = failedConnects.get(),
+            failedConnects = fails,
             capRejects = capRejects.get(),
             networkLostEvents = networkLostEvents.get(),
             throttlingSuspected = throttlingSuspected,
