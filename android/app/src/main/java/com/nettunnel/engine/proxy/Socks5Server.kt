@@ -202,7 +202,7 @@ class Socks5Server(
 
     companion object {
         private const val TAG = "Socks5Server"
-        private const val MAX_TCP_SESSIONS = 128
-        private const val MAX_UDP_SESSIONS = 128
+        private const val MAX_TCP_SESSIONS = 512
+        private const val MAX_UDP_SESSIONS = 256
     }
 }

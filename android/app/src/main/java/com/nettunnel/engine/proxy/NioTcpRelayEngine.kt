@@ -19,6 +19,9 @@ object NioTcpRelayEngine {
 
     private const val TAG = "NioTcpRelayEngine"
     private const val DIRECT_BUF_SIZE = 64 * 1024
+    private const val IDLE_TIMEOUT_MS = 90_000L
+    private const val HALF_CLOSE_TIMEOUT_MS = 15_000L
+    private const val SWEEP_INTERVAL_MS = 10_000L
 
     private class RelayPair(
         val client: SocketChannel,
@@ -32,6 +35,7 @@ object NioTcpRelayEngine {
         var clientOutClosed = false
         var remoteOutClosed = false
         var closed = false
+        var lastActivityMs: Long = System.currentTimeMillis()
 
         fun peerOf(ch: SocketChannel): SocketChannel = if (ch === client) remote else client
         fun readBufOf(ch: SocketChannel): ByteBuffer = if (ch === client) c2r else r2c
@@ -81,32 +85,55 @@ object NioTcpRelayEngine {
     }
 
     private fun runLoop(sel: Selector) {
+        var lastSweepMs = System.currentTimeMillis()
         while (running.get()) {
             drainPending(sel)
             val ready = sel.select(500L)
-            if (ready <= 0) continue
+            val now = System.currentTimeMillis()
+            if (ready > 0) {
+                val iter = sel.selectedKeys().iterator()
+                while (iter.hasNext()) {
+                    val key = iter.next()
+                    iter.remove()
+                    if (!key.isValid) continue
 
-            val iter = sel.selectedKeys().iterator()
-            while (iter.hasNext()) {
-                val key = iter.next()
-                iter.remove()
-                if (!key.isValid) continue
+                    val pair = key.attachment() as? RelayPair ?: continue
+                    if (pair.closed) continue
+                    val ch = key.channel() as? SocketChannel ?: continue
 
-                val pair = key.attachment() as? RelayPair ?: continue
-                if (pair.closed) continue
-                val ch = key.channel() as? SocketChannel ?: continue
-
-                try {
-                    if (key.isReadable) {
-                        handleRead(sel, pair, ch)
+                    try {
+                        if (key.isReadable) {
+                            handleRead(sel, pair, ch)
+                        }
+                        if (!pair.closed && key.isValid && key.isWritable) {
+                            handleWrite(sel, pair, ch)
+                        }
+                    } catch (_: IOException) {
+                        closePair(pair)
                     }
-                    if (!pair.closed && key.isValid && key.isWritable) {
-                        handleWrite(sel, pair, ch)
-                    }
-                } catch (_: IOException) {
-                    closePair(pair)
                 }
             }
+            if (now - lastSweepMs >= SWEEP_INTERVAL_MS) {
+                lastSweepMs = now
+                sweepIdlePairs(sel, now)
+            }
+        }
+    }
+
+    private fun sweepIdlePairs(sel: Selector, now: Long) {
+        val stale = ArrayList<RelayPair>()
+        for (key in sel.keys()) {
+            val pair = key.attachment() as? RelayPair ?: continue
+            if (pair.closed) continue
+            val idleMs = now - pair.lastActivityMs
+            val halfClosed = pair.clientEof || pair.remoteEof || pair.clientOutClosed || pair.remoteOutClosed
+            val limit = if (halfClosed) HALF_CLOSE_TIMEOUT_MS else IDLE_TIMEOUT_MS
+            if (idleMs >= limit) {
+                stale.add(pair)
+            }
+        }
+        for (pair in stale) {
+            closePair(pair)
         }
     }
 
@@ -138,6 +165,7 @@ object NioTcpRelayEngine {
         }
 
         if (read > 0) {
+            pair.lastActivityMs = System.currentTimeMillis()
             if (pair.isUpload(src)) {
                 TunnelStats.totalTxBytes.addAndGet(read.toLong())
             } else {
@@ -146,9 +174,7 @@ object NioTcpRelayEngine {
             }
             // Try immediate write to avoid extra selector wakeup when dst buffer has room.
             flushBuffer(sel, pair, dst, buf)
-            if (!buf.hasRemaining() && buf.position() == 0) {
-                // Fully drained
-            } else if (buf.position() >= DIRECT_BUF_SIZE) {
+            if (buf.position() >= DIRECT_BUF_SIZE) {
                 // Backpressure: pause reading until dst drains.
                 removeInterest(sel, src, SelectionKey.OP_READ)
             }
@@ -172,12 +198,16 @@ object NioTcpRelayEngine {
 
     private fun flushBuffer(sel: Selector, pair: RelayPair, dst: SocketChannel, buf: ByteBuffer) {
         buf.flip()
+        var written = 0
         try {
             if (buf.hasRemaining()) {
-                dst.write(buf)
+                written = dst.write(buf)
             }
         } finally {
             buf.compact()
+        }
+        if (written > 0) {
+            pair.lastActivityMs = System.currentTimeMillis()
         }
         if (buf.position() > 0) {
             addInterest(sel, dst, SelectionKey.OP_WRITE)
