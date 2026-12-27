@@ -36,6 +36,13 @@ NetTunnel runs a local SOCKS5 server inside a regular Android app and binds outg
 - **Windows client (`client-windows/`)**
   - `start-direct.ps1` — PowerShell launcher for `hev-socks5-tunnel.exe` + `wintun.dll`. See [client-windows/README.md](client-windows/README.md).
 
+## Releases & Prebuilt APKs
+
+Download the latest ready-to-install APK directly from [GitHub Releases](https://github.com/faizalhavid/android-net-tunneling/releases) — no Android Studio required.
+
+- **Latest release (`v1.0.1`):** Separates `capRejects` from `failedConnects` telemetry, improves cellular `onLost` recovery status, detects pre-throttled sessions in `Usage Reports`, and adds customizable thresholds (`--low-peak-mbps`, `--min-duration-sec`, `--fail-ratio`) to `client-linux/analyze-report.py`.
+- **Previous (`v1.0.0`):** Initial stable release with USB (`CMD 0x05`), 5 GHz WiFi Direct (`CMD 0x03`), NIO `Selector` TCP relay + idle reaper, local setup portal (`:8080`), QR sharing, and Windows/Linux launchers.
+
 ## Quickstart
 
 ### 1. Build and install the Android app
