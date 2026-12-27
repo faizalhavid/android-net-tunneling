@@ -86,6 +86,7 @@ def analyze(reports: list[dict]) -> None:
     max_tcp = max(r.get("maxConcurrentTcp", 0) for r in reports)
     max_udp = max(r.get("maxConcurrentUdp", 0) for r in reports)
     total_fail = sum(r.get("failedConnects", 0) for r in reports)
+    total_cap_rej = sum(r.get("capRejects", 0) for r in reports)
     total_lost = sum(r.get("networkLostEvents", 0) for r in reports)
     suspects = [r for r in reports if r.get("throttlingSuspected")]
 
@@ -96,8 +97,13 @@ def analyze(reports: list[dict]) -> None:
     print(f"Highest Peak RX   : {peak_rx:.2f} Mbps")
     print(f"Max Concurrent    : TCP {max_tcp} | UDP {max_udp}")
     print(f"Failed Connects   : {total_fail}")
+    print(f"Cap Rejects       : {total_cap_rej}")
     print(f"Network Lost Evts : {total_lost}")
     print(f"Drop Suspected    : {len(suspects)} session(s)")
+    if total_fail >= 500 or total_cap_rej >= 100:
+        print()
+        print("[!] High connect failures / cap rejects detected (retry storm risk).")
+        print("    Raise MAX_TCP/MAX_UDP or keep idle reapers active to prevent reconnect storms.")
     print()
 
     by_transport: dict[str, list[dict]] = defaultdict(list)

@@ -23,6 +23,7 @@ object TunnelStats {
     val totalTcpSessions = AtomicLong(0L)
     val totalUdpSessions = AtomicLong(0L)
     val failedConnects = AtomicLong(0L)
+    val capRejects = AtomicLong(0L)
     val networkLostEvents = AtomicLong(0L)
     val totalTxBytes = AtomicLong(0L)
     val totalRxBytes = AtomicLong(0L)
@@ -124,6 +125,7 @@ object TunnelStats {
             maxConcurrentTcp = maxConcurrentTcp.get(),
             maxConcurrentUdp = maxConcurrentUdp.get(),
             failedConnects = failedConnects.get(),
+            capRejects = capRejects.get(),
             networkLostEvents = networkLostEvents.get(),
             throttlingSuspected = throttlingSuspected,
             batteryTempStartC = batteryTempStartC,
@@ -140,6 +142,7 @@ object TunnelStats {
         totalTcpSessions.set(0L)
         totalUdpSessions.set(0L)
         failedConnects.set(0L)
+        capRejects.set(0L)
         networkLostEvents.set(0L)
         totalTxBytes.set(0L)
         totalRxBytes.set(0L)

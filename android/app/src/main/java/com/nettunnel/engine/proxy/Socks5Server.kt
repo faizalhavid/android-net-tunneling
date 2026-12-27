@@ -161,7 +161,7 @@ class Socks5Server(
             when (cmd) {
                 Socks5Protocol.CMD_CONNECT -> {
                     if (TunnelStats.activeTcp.get() >= MAX_TCP_SESSIONS) {
-                        TunnelStats.failedConnects.incrementAndGet()
+                        TunnelStats.capRejects.incrementAndGet()
                         Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
                         return
                     }
@@ -170,7 +170,7 @@ class Socks5Server(
 
                 Socks5Protocol.CMD_FWD_UDP -> {
                     if (TunnelStats.activeUdp.get() >= MAX_UDP_SESSIONS) {
-                        TunnelStats.failedConnects.incrementAndGet()
+                        TunnelStats.capRejects.incrementAndGet()
                         Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
                         return
                     }
@@ -180,7 +180,7 @@ class Socks5Server(
 
                 Socks5Protocol.CMD_UDP_ASSOCIATE -> {
                     if (TunnelStats.activeUdp.get() >= MAX_UDP_SESSIONS) {
-                        TunnelStats.failedConnects.incrementAndGet()
+                        TunnelStats.capRejects.incrementAndGet()
                         Socks5Protocol.sendReply(output, Socks5Protocol.REP_GENERAL_FAILURE)
                         return
                     }

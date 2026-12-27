@@ -25,6 +25,7 @@ data class SessionReport(
     val maxConcurrentTcp: Int = 0,
     val maxConcurrentUdp: Int = 0,
     val failedConnects: Long = 0L,
+    val capRejects: Long = 0L,
     val networkLostEvents: Long = 0L,
     val throttlingSuspected: Boolean = false,
     val batteryTempStartC: Float,
@@ -47,6 +48,7 @@ data class SessionReport(
         put("maxConcurrentTcp", maxConcurrentTcp)
         put("maxConcurrentUdp", maxConcurrentUdp)
         put("failedConnects", failedConnects)
+        put("capRejects", capRejects)
         put("networkLostEvents", networkLostEvents)
         put("throttlingSuspected", throttlingSuspected)
         put("batteryTempStartC", batteryTempStartC.toDouble())
@@ -71,6 +73,7 @@ data class SessionReport(
             maxConcurrentTcp = obj.optInt("maxConcurrentTcp", 0),
             maxConcurrentUdp = obj.optInt("maxConcurrentUdp", 0),
             failedConnects = obj.optLong("failedConnects", 0L),
+            capRejects = obj.optLong("capRejects", 0L),
             networkLostEvents = obj.optLong("networkLostEvents", 0L),
             throttlingSuspected = obj.optBoolean("throttlingSuspected", false),
             batteryTempStartC = obj.optDouble("batteryTempStartC", 0.0).toFloat(),
@@ -173,8 +176,9 @@ object UsageReportFormatter {
             sb.appendLine(
                 String.format(
                     Locale.US,
-                    "  Fail: %d | NetLost: %d | Temp: %.1f→%.1f°C%s",
+                    "  Fail: %d | CapRej: %d | NetLost: %d | Temp: %.1f→%.1f°C%s",
                     r.failedConnects,
+                    r.capRejects,
                     r.networkLostEvents,
                     r.batteryTempStartC,
                     r.batteryTempMaxC,

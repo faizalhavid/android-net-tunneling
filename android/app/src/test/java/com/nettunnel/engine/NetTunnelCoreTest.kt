@@ -93,12 +93,14 @@ class NetTunnelCoreTest {
         TunnelStats.decrementTcp(e1)
         TunnelStats.decrementTcp(e2)
         TunnelStats.failedConnects.incrementAndGet()
+        TunnelStats.capRejects.incrementAndGet()
         TunnelStats.networkLostEvents.incrementAndGet()
 
         val report = TunnelStats.buildSessionReport("USB")
         assertEquals(2, report.maxConcurrentTcp)
         assertEquals(2L, report.totalTcpSessions)
         assertEquals(1L, report.failedConnects)
+        assertEquals(1L, report.capRejects)
         assertEquals(1L, report.networkLostEvents)
         assertFalse(report.throttlingSuspected)
     }

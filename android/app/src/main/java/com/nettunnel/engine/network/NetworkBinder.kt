@@ -93,6 +93,7 @@ class NetworkBinder(context: Context) {
             override fun onAvailable(network: Network) {
                 if (mode != NetworkMode.DEFAULT_ACTIVE) {
                     boundNetwork = network
+                    TunnelStats.activeNetworkLabel = describeNetwork(network, fallbackLabel = "Cellular")
                 }
                 if (!deferred.isCompleted) {
                     deferred.complete(network)
@@ -104,8 +105,15 @@ class NetworkBinder(context: Context) {
                 if (boundNetwork == network) {
                     Log.w(TAG, "Cellular network lost: $network")
                     boundNetwork = if (mode == NetworkMode.AUTO) {
-                        connectivityManager.activeNetwork
+                        val fallback = connectivityManager.activeNetwork
+                        TunnelStats.activeNetworkLabel = if (fallback != null) {
+                            "Reconnecting (${describeNetwork(fallback, "Default")})"
+                        } else {
+                            "Cellular lost (reconnecting…)"
+                        }
+                        fallback
                     } else {
+                        TunnelStats.activeNetworkLabel = "Cellular lost (waiting…)"
                         null
                     }
                 }
